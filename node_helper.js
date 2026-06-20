@@ -2,6 +2,8 @@
  * Node Helper: MMM-PrayerTime
  *
  * By Slamet PS/slametps@gmail.com
+ * This is an optional helper that will be loaded by the node script. The node helper and module script can communicate with each other using an integrated socket system.
+ * The node helper (node_helper.js) is a Node.js script that is able to do some backend task to support your module.
  * MIT Licensed.
  */
 
@@ -10,40 +12,53 @@ var async = require('async');
 var exec = require('child_process').exec;
 
 module.exports = NodeHelper.create({
-	// Subclass start method.
-	start: function() {
-		console.log("Starting node_helper.js for MMM-PrayerTime.");
-	},
+  // Subclass start method.
+  start: function () {
+    console.log("Starting node_helper.js for MMM-PrayerTime.");
+  },
 
-	socketNotificationReceived: function(notification, payload) {
-    console.log(this.name + " node helper received a socket notification: " + notification + " - Payload: " + payload);
+  async getMPT(payload) {
+    try {
+      console.log(this.name + ": 0-getMPT " + payload.url + " for " + payload.whichDay  );
+      const response = await fetch(payload.url);      
+      const result = await response.json();
+      console.log(this.name + ": 1-getMPT " + JSON.stringify(response) + " - " + JSON.stringify(result) + " for " + payload.whichDay);
+      if (!response.ok) {
+        console.error(this.name + ": Network response was not ok", response.statusText);
+        return;
+      } else if (result?.data?.timings) {
+        result.whichDay = payload.whichDay; 
+        console.log(`${this.name}: 2-getMPT ${JSON.stringify(result)}`);  
+        this.sendSocketNotification('MPT_RESULT', result);
+      } else {
+        console.error(this.name + ": 3-getMPT");
+      }
+    } catch (error) {
+      console.error(this.name + ": Error fetching data", error);
+    }
+  },
+
+  socketNotificationReceived: function (notification, payload) {
+    console.log(this.name + " node helper received a socket notification: " + notification + " - Payload: " + JSON.stringify(payload));
+    if (notification === 'GET_MPT') {
+      this.getMPT(payload);
+    }
     if (notification == "PLAY_ADZAN") {
       var adzanSound = 'adzan.mp3';
       if (payload.occasion) {
-        if (payload.occasion=="FAJR") {
+        if (payload.occasion == "FAJR") {
           adzanSound = 'adzan-fajr.mp3';
         }
-        else if (payload.occasion=="IMSAK") {
+        else if (payload.occasion == "IMSAK") {
           adzanSound = 'imsak.mp3';
         }
       }
-      var adzanCmd = '/usr/bin/omxplayer -o both modules/MMM-PrayerTime/res/' + adzanSound + ' &';
+      var adzanCmd = '/usr/bin/omxplayer  modules/MMM-PrayerTime/res/' + adzanSound + ' &';
       async.parallel([
         async.apply(exec, adzanCmd)
       ],
-      function (err, res) {
-      });
+        function (err, res) {
+        });
     }
-	else if (notification == "TELEGRAM_ALERT") {
-		var chat_ids = payload.telegramAlert_params[0];
-		chat_ids.forEach(function(chat_id) {
-			var telegramCmd = "curl -s --max-time 10 -d 'chat_id=" + chat_id + "&disable_web_page_preview=1&text=" + encodeURI(payload.telegramTxt).replace(/'/g, '%27') + "' https://api.telegram.org/bot" + payload.telegramAlert_params[1] + "/sendMessage";
-			async.parallel([
-				async.apply(exec, telegramCmd)
-			],
-			function (err, res) {
-			});
-		});
-	}
-  }
+  },
 });
